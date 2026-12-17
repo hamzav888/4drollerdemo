@@ -234,7 +234,7 @@ kbd{font-family:var(--ui);font-weight:600;font-size:12px;padding:1px 6px;border:
           <canvas id="lower"></canvas>
           <ul class="rules" id="rules">
             <li><strong>ROTATE</strong>Turn the world left or right. Down is always the bottom of your screen.</li>
-            <li><strong>BLAST</strong>Blow holes in the rock. Barrels and mines explode too.</li>
+            <li><strong>BLAST</strong>Drill straight down into the next ring. Charges refill over time.</li>
             <li><strong>REACH THE CORE</strong>Work inward ring by ring to the tesseract in the middle.</li>
           </ul>
           <div class="hud-bot" id="hudBot" hidden>
@@ -575,7 +575,7 @@ const gemGeo=new THREE.OctahedronGeometry(6), gemMat=new THREE.MeshStandardMater
 const gems=gemPos.map((p,i)=>{ const g=new THREE.Group(); const m=new THREE.Mesh(gemGeo,gemMat); m.scale.y=1.45; g.add(m); g.add(glow(0xffc430,30)); g.position.set(p[0],p[1],18); scene.add(g);
   return {x:p[0],y:p[1],px:p[0],py:p[1],mesh:g,inner:m,taken:false,off:i}; });
 
-const CRATE={B:{name:'BLAST +2',hex:0xff8a2a,css:'#ff8a2a',sub:'SPACE TO BLOW A HOLE'},S:{name:'SHIELD',hex:0x6dff9c,css:'#6dff9c',sub:'ABSORBS ONE HIT OR FALL'},
+const CRATE={B:{name:'BLAST +3',hex:0xff8a2a,css:'#ff8a2a',sub:'SPACE TO BLOW A HOLE'},S:{name:'SHIELD',hex:0x6dff9c,css:'#6dff9c',sub:'ABSORBS ONE HIT OR FALL'},
   M:{name:'MAGNET',hex:0xa98bff,css:'#a98bff',sub:'GEMS COME TO YOU'},F:{name:'FEATHER',hex:0x7fd4ff,css:'#7fd4ff',sub:'LOW GRAVITY FOR 9 S'}};
 function crateMat(t){ const c=CRATE[t]; const map=canvasTex(128,128,(g,s)=>{
   g.fillStyle='#1b1730'; g.fillRect(0,0,s,s); g.strokeStyle=c.css; g.lineWidth=10; g.strokeRect(5,5,s-10,s-10);
@@ -677,6 +677,8 @@ const XP_STEPS=[0,80,200,360,560,999999];
 const PERKS={2:'MORE GRIP',3:'BIGGER BLASTS',4:'FREE SHIELD',5:'FASTER SPIN'};
 const ball={x:SPAWN[0],y:SPAWN[1],vx:0,vy:0,r:R0,nx:0,ny:1};
 let state='intro', theta=0, angVel=0, time=0, runTime=0, lives=4, xp=0, level=1, gemCount=0, cpIndex=-1, combo=0, comboT=0, booms=0, minVn=0;
+let respT=0, respFrom=0, respTo=0, chargeT=0, endTok=0;
+const RESP=.9, MAXC=5, REGEN=9;
 let invuln=0, shield=false, magnetT=0, featherT=0, charges=1, shake=0, abPulse=0, hintT=0, roll=0, contactT=0, played=false, ringSeen=-2, dropT=-1, winT=0;
 const heats=[], waves=[];
 const inp={x:0}, keys={}; let padOn=false, padX=0;
@@ -710,7 +712,7 @@ function drawHud(){
   el.slS.classList.toggle('on',shield); el.slM.classList.toggle('on',magnetT>0); el.slM.style.setProperty('--p',(magnetT/10).toFixed(2));
   el.slF.classList.toggle('on',featherT>0); el.slF.style.setProperty('--p',(featherT/9).toFixed(2));
   el.combo.hidden=combo<2||state!=='play'; el.comboX.textContent='×'+mult(); el.comboN.textContent='COMBO '+combo;
-  el.blastSub.textContent=charges===1?'1 CHARGE':charges+' CHARGES'; el.blastBtn.classList.toggle('empty',charges<=0);
+  el.blastSub.textContent=charges===0?'RECHARGING':charges===1?'1 CHARGE':charges+' CHARGES'; el.blastBtn.classList.toggle('empty',charges<=0);
 }
 function bumpCombo(){ combo++; comboT=level>=5?3.6:2.6; if(combo%5===0) replay(el.combo,'pop'); }
 function addXp(n){ xp+=n*mult();
@@ -740,17 +742,23 @@ function resetRun(){
   CRATES.forEach(c=>addBody('crate',c.x,c.y,{kind:c.t}));
   gems.forEach(g=>{ g.taken=false; g.mesh.visible=true; g.px=g.x; g.py=g.y; });
   CHECKS.forEach(c=>{ c.on=false; c.mat.color.set(0x8d96d8); c.mat2.color.set(0x8d96d8); });
-  runTime=0; lives=4; xp=0; level=1; gemCount=0; cpIndex=-1; combo=0; booms=0; shield=false; magnetT=featherT=0; charges=1; invuln=0; ringSeen=-2; dropT=1.4; winT=0;
+  runTime=0; lives=4; xp=0; level=1; gemCount=0; cpIndex=-1; combo=0; booms=0; shield=false; magnetT=featherT=0; charges=2; chargeT=0; respT=0; invuln=0; ringSeen=-2; dropT=1.4; winT=0;
   heats.length=0; waves.length=0; theta=0; angVel=0;
   spawn(SPAWN[0],SPAWN[1]); hudCache=''; drawHud();
 }
 function spawn(x,y){ Object.assign(ball,{x,y,vx:0,vy:0}); trailHist.length=0; }
-function respawn(){ const c=CHECKS[cpIndex]; if(c) spawn(c.x,c.y); else spawn(SPAWN[0],SPAWN[1]); invuln=1.6; burst(FX,ball.x,ball.y,40,0x7fe8ff,260,.7,4,1,1,3,0); }
+function respawn(){ const c=CHECKS[cpIndex]; if(c) spawn(c.x,c.y); else spawn(SPAWN[0],SPAWN[1]);
+  // turn the world so gravity points from the respawn point into the island, the shortest way round
+  let to=Math.atan2(ball.x-C,ball.y-C), d=to-theta; d=Math.atan2(Math.sin(d),Math.cos(d));
+  respFrom=theta; respTo=theta+d; respT=RESP; angVel=0; inp.x=0; invuln=RESP+1.4; combo=0;
+  burst(FX,ball.x,ball.y,40,0x7fe8ff,260,.7,4,1,1,3,0); addShock(ball.x,ball.y,16); }
 function hurt(kind){
   if(state!=='play') return;
-  if(kind!=='fall' && invuln>0) return;
+  if(respT>0) return;
+  if(invuln>0){ if(kind==='fall') respawn(); return; }
   shake=Math.max(shake,.8); replay(el.hurt,'go'); combo=0;
   if(shield){ shield=false; sfx.hit(); toast('SHIELD USED'); invuln=1.5; if(kind==='fall') respawn(); return; }
+  if(kind==='fall') toast('FELL OFF', lives>1?(lives-1)+(lives-1===1?' LIFE LEFT':' LIVES LEFT'):null);
   if(kind==='fall') sfx.fall(); else sfx.hit();
   lives--; if(lives<=0){ endRun(false); return; }
   if(kind==='fall') respawn(); else invuln=1.6;
@@ -761,25 +769,27 @@ function endRun(won){
   $('#rTime').textContent=fmtTime(runTime); $('#rGems').textContent=gemCount+'/'+gems.length; $('#rLv').textContent=level; $('#rBoom').textContent=booms;
   $('#endSub').textContent=won?'You reached the core. Level 2 is locked in this preview.':'Out of lives. Keep clear of mines and don’t tip the ball off the island.';
   $('#againBtn').textContent=won?'Play again':'Try again';
-  setTimeout(()=>{ if(state!=='play') el.end.hidden=false; }, won?1800:700);
+  const tok=++endTok; setTimeout(()=>{ if(tok===endTok && state!=='play') el.end.hidden=false; }, won?1800:700);
   if(won){ sfx.win(); [0xffd45e,0xff3d9a,0x2fe6ff,0xffffff].forEach(c=>burst(FX,C,C,80,c,520,1.6,6,1,1,1.6,0)); addShock(C,C,90); }
 }
 function startRun(){
   if(!actx){ try{ actx=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
   if(actx&&actx.state==='suspended') actx.resume();
-  resetRun(); state='play'; played=true; el.intro.hidden=true; el.end.hidden=true; el.rules.hidden=true; el.hud.hidden=false; el.hudBot.hidden=false; el.miniWrap.hidden=false;
+  endTok++; resetRun(); state='play'; played=true; el.intro.hidden=true; el.end.hidden=true; el.rules.hidden=true; el.hud.hidden=false; el.hudBot.hidden=false; el.miniWrap.hidden=false;
   el.padFold.classList.remove('demo'); sfx.power(); showHint(HINTS[0]);
 }
 
 function addShock(x,y,R){ const s=shocks[shockNext]; shockNext=(shockNext+1)%shocks.length; s.m.position.set(x,y,30); s.t=0; s.R=R; s.m.visible=true;
   waves.unshift({x,y,t:0}); if(waves.length>4) waves.pop(); }
-function carve(x,y,R){ const x0=Math.max(0,x-R-8|0), x1=Math.min(W-1,x+R+8|0), y0=Math.max(0,y-R-8|0), y1=Math.min(H-1,y+R+8|0), s=Math.random()*6;
+function carve(x,y,R,rim){ const x0=Math.max(0,x-R-8|0), x1=Math.min(W-1,x+R+8|0), y0=Math.max(0,y-R-8|0), y1=Math.min(H-1,y+R+8|0), s=Math.random()*6;
   for(let py=y0;py<=y1;py++) for(let px=x0;px<=x1;px++){ const dx=px-x, dy=py-y, d2=dx*dx+dy*dy; if(d2>(R+8)*(R+8)) continue;
-    const a=Math.atan2(dy,dx), r2=R+4*Math.sin(a*5+s)+3*Math.sin(a*11+s*2); if(d2<r2*r2) mask[py*W+px]=0; }
+    const a=Math.atan2(dy,dx), r2=R+4*Math.sin(a*5+s)+3*Math.sin(a*11+s*2); if(d2>=r2*r2) continue;
+    if(rim){ const ex=px-C, ey=py-C, re=rEdge(Math.atan2(ey,ex))-18; if(ex*ex+ey*ey>re*re) continue; }  // player blasts never break the island's outer skin
+    mask[py*W+px]=0; }
   rebuild(x0,y0,x1,y1); dataTex.needsUpdate=true; drawMiniBase(); }
 function explode(x,y,R,kind){
   booms++;
-  carve(x,y,R);
+  carve(x,y,R,kind==='blast');
   heats.unshift({x,y,r:R,t:1}); if(heats.length>4) heats.pop();
   addShock(x,y,R);
   const gx=-Math.sin(theta), gy=-Math.cos(theta);
@@ -795,20 +805,25 @@ function explode(x,y,R,kind){
   if(kind==='barrel') toast('KABOOM!',null,true);
   const dbx=ball.x-x, dby=ball.y-y, db=Math.hypot(dbx,dby);
   if(db<R*2.6){ const f=1-db/(R*2.6); let ux=dbx/(db||1), uy=dby/(db||1); if(kind==='blast'){ ux=-gx*.85+ux*.15; uy=-gy*.85+uy*.15; }
-    const pw=(kind==='blast'?560:620)*f+(kind==='blast'?120:0); ball.vx+=ux*pw; ball.vy+=uy*pw;
+    const pw=kind==='blast'?300+120*f:(kind==='mine'?430:520)*f; ball.vx+=ux*pw; ball.vy+=uy*pw;
     if(kind==='mine' && db<R*1.6) hurt('mine'); }
   bodies.forEach(b=>{ if(!b.alive) return; const dx=b.x-x, dy=b.y-y, d=Math.hypot(dx,dy); if(d>R*2.4) return;
-    if(d<R*1.35){ if(b.type==='mine'&&b.fuse<0) b.fuse=.14+Math.random()*.1; if(b.type==='barrel'&&b.fuse<0) b.fuse=.1+Math.random()*.08; }
+    if(d<R*1.35){ if(b.type==='mine'&&b.fuse<0){ b.fuse=.14+Math.random()*.1; b.chain=true; } if(b.type==='barrel'&&b.fuse<0) b.fuse=.1+Math.random()*.08; }
     b.anchored=false; const f=(1-d/(R*2.4))*520; b.vx+=dx/(d||1)*f; b.vy+=dy/(d||1)*f; });
 }
 function doBlast(){
   if(state!=='play') return;
   if(charges<=0){ sfx.empty(); showHint('No charges left. Crates refill them.'); return; }
-  charges--; explode(ball.x,ball.y,level>=3?54:42,'blast');
+  if(respT>0) return;
+  charges--; chargeT=0;
+  const R=level>=3?60:50, gx=-Math.sin(theta), gy=-Math.cos(theta), off=ball.r+8;
+  carve(ball.x+gx*(off+R*.9),ball.y+gy*(off+R*.9),R*.6,true);   // drill tip: a single blast cuts through one wall
+  explode(ball.x+gx*off,ball.y+gy*off,R,'blast');
+  if(charges===0) showHint('Out of charges. One refills every '+REGEN+' s, crates give 3.');
 }
 function killBody(b){ b.alive=false; scene.remove(b.mesh); }
 function pickCrate(b){ const t=b.kind; killBody(b); sfx.power(); burst(FX,b.x,b.y,60,CRATE[t].hex,380,1,5,1,1,2.2,0); addShock(b.x,b.y,22);
-  if(t==='B') charges+=2; else if(t==='S') shield=true; else if(t==='M') magnetT=10; else featherT=9;
+  if(t==='B') charges=Math.min(MAXC,charges+3); else if(t==='S') shield=true; else if(t==='M') magnetT=10; else featherT=9;
   toast(CRATE[t].name,CRATE[t].sub); bumpCombo(); addXp(25); }
 
 function physicsStep(h){
@@ -841,6 +856,8 @@ function gameplay(dt){
   if(combo>0){ comboT-=dt; if(comboT<=0) combo=0; }
   magnetT=Math.max(0,magnetT-dt); featherT=Math.max(0,featherT-dt);
   if(dropT>0){ dropT-=dt; if(dropT<=0){ const a=79*D2R; addBody('crate',C+Math.cos(a)*(topR+250),C+Math.sin(a)*(topR+250),{kind:'B',anchored:false,chute:true}); toast('CRATE DROP!','GRAB IT FOR BLAST CHARGES'); } }
+  if(charges<2){ chargeT+=dt; if(chargeT>=REGEN){ chargeT=0; charges++; sfx.check(); toast('+1 CHARGE'); } } else chargeT=0;
+  if(respT>0){ respT-=dt; ball.vx=ball.vy=0; if(respT<=0) showHint('Go!'); return; }
   minVn=0; contactT+=dt;
   const n=5; for(let i=0;i<n;i++) physicsStep(dt/n);
   if(minVn<-240){ sfx.thud(-minVn); burst(FX,ball.x-ball.nx*ball.r,ball.y-ball.ny*ball.r,10,0xbfd6ff,-minVn*.35,.35,3,.5,.9,3,.5); if(minVn<-420) shake=Math.max(shake,.22); }
@@ -848,7 +865,7 @@ function gameplay(dt){
   for(const b of bodies){ if(!b.alive) continue;
     if(b.type==='mine' && !b.armed && b.fuse<0 && Math.hypot(ball.x-b.x,ball.y-b.y)<46){ b.armed=true; b.fuse=.95; sfx.beep(); }
     if(b.fuse>=0){ const before=b.fuse; b.fuse-=dt; if(b.type==='mine' && Math.floor(before*12)!==Math.floor(b.fuse*12)) sfx.beep();
-      if(b.fuse<0){ killBody(b); if(b.type==='mine') explode(b.x,b.y,30,'mine'); else { explode(b.x,b.y,52,'barrel'); addXp(15); } if(state!=='play') return; } } }
+      if(b.fuse<0){ killBody(b); if(b.type==='mine') explode(b.x,b.y,b.chain?40:30,b.chain?'chain':'mine'); else { explode(b.x,b.y,52,'barrel'); addXp(15); } if(state!=='play') return; } } }
   const dc=Math.hypot(ball.x-C,ball.y-C);
   if(dc>880){ hurt('fall'); if(state!=='play') return; }
   for(const g of gems){ if(g.taken) continue; const dx=ball.x-g.px, dy=ball.y-g.py, d=Math.hypot(dx,dy);
@@ -888,12 +905,13 @@ const camPos=new THREE.Vector2(C,C); let camSnap=true;
 const v3=new THREE.Vector3();
 function update(dt){
   time+=dt;
-  let tx=(keys.r?1:0)-(keys.l?1:0); if(padOn) tx=padX; if(state!=='play') tx=0;
+  let tx=(keys.r?1:0)-(keys.l?1:0); if(padOn) tx=padX; if(state!=='play'||respT>0) tx=0;
   inp.x+=(tx-inp.x)*Math.min(1,dt*12);
   if(played){ el.tilt.style.transform='rotateY('+(inp.x*28).toFixed(1)+'deg)'; el.arL.style.opacity=.22+Math.max(0,-inp.x)*.78; el.arR.style.opacity=.22+Math.max(0,inp.x)*.78; }
   const spinMax=level>=5?3.1:2.4;
   const target=state==='play'?-inp.x*spinMax:state==='intro'?-.16:0;
   angVel+=(target-angVel)*Math.min(1,dt*(state==='play'?9:2)); theta+=angVel*dt;
+  if(state==='play'&&respT>0){ const k=Math.min(1,1-respT/RESP), e=k*k*(3-2*k); theta=respFrom+(respTo-respFrom)*e; angVel=0; }
 
   if(state==='play') gameplay(dt);
   else if(state==='win'){ winT+=dt; ball.x+=(C-ball.x)*Math.min(1,dt*4); ball.y+=(C-ball.y)*Math.min(1,dt*4); roll+=dt*20; }
@@ -965,7 +983,7 @@ function frame(now){
 }
 resetRun();
 requestAnimationFrame(frame);
-window.__rm={get state(){return state;},ball,bodies,explode,doBlast,startRun,set theta(v){theta=v;},get theta(){return theta;},get lives(){return lives;},set lives(v){lives=v;},get xp(){return xp;},get level(){return level;},get gems(){return gemCount;},keys,C,CHECKS,get charges(){return charges;},set charges(v){charges=v;}};
+window.__rm={get state(){return state;},ball,bodies,explode,doBlast,startRun,set theta(v){theta=v;},get theta(){return theta;},get lives(){return lives;},set lives(v){lives=v;},get xp(){return xp;},get level(){return level;},get gems(){return gemCount;},keys,C,CHECKS,get charges(){return charges;},set charges(v){charges=v;},hurt,get respT(){return respT;},get invuln(){return invuln;},solidAt:(x,y)=>solidAt(x,y)};
 })();
 </script>
 

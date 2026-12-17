@@ -9,7 +9,7 @@ Open `index.html` in a browser (it loads Three.js from a CDN, so you need to be 
 ## Controls
 
 - **Left / Right** (or the tilt pad): rotate the world
-- **Space / B / Down** (or BLAST): set off a charge and dig a crater
+- **Space / B / Down** (or BLAST): drill down into the next ring (charges refill over time; crates give 3)
 - **SND**: toggle sound
 
 ## Features
