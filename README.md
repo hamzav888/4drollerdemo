@@ -2,7 +2,7 @@
 
 © 2026 Matrixx Agency. All rights reserved. This game, its code, design and artwork are copyrighted and protected by Matrixx Agency. Copying, reuse or redistribution without written permission is prohibited.
 
-A one-level preview of a 3D maze game built for half-open foldable phones. Roll a chrome ball over three globes nested inside each other, drop through the gold holes, fold the phone to shift the maze into 4-D, and seal the core.
+A one-level preview of a 3D maze game built for half-open foldable phones. Roll through three worlds nested inside each other (Tidal City, Ember Fields and Prism Hollow), chain sparks into a combo, drop through the gold holes, fold the phone to shift the maze into 4-D, and seal the core. Your fastest finish comes back as a ghost to race, and missions earn stardust that unlocks new balls.
 
 ## Play
 
@@ -13,6 +13,7 @@ https://hamzav888.github.io/4drollerdemo/
 - **Arrow keys / WASD** (or drag the tilt pad): steer the ball
 - **F** (or FOLD): fold the phone into 4-D for a few seconds. Gates open and phantom gems appear
 - **Space / B** (or BLAST): smash the walls around the ball
-- **SND**: toggle sound
+- **R**: restart
+- **M** (or SND): toggle sound
 
 Three.js is loaded from a public CDN and is covered by its own MIT licence.
