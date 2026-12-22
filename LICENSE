@@ -6,5 +6,9 @@ No licence is granted to copy, modify, adapt, redistribute, republish or build
 on any part of it, or to use it to train or prompt AI systems, without prior
 written permission from Matrixx Agency.
 
+This code is not allowed to be used by any AI agents without written permission
+from Matrixx Agency. Copying protected code without permission, where no legal
+exception applies, will infringe copyright.
+
 Three.js and its add-ons are loaded from a public CDN and are covered by their
 own MIT licence. This notice does not apply to them.
